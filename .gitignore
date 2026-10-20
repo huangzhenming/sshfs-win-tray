@@ -1,0 +1,3 @@
+/target
+# Full-size originals of the artwork; assets/icon.png and assets/menu.png are derived from them
+/assets/*-source.png

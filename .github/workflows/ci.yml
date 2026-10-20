@@ -1,0 +1,108 @@
+# Every push (any branch) and PR: lint, test, build, smoke-test on Windows and
+# upload the exe as an artifact. A v*.*.* tag additionally publishes a GitHub
+# Release. The version comes from `git describe` (see build.rs), so a tag build
+# is "1.2.0" and anything else is e.g. "1.2.0-3-gabc1234".
+#
+# Only GitHub's own actions are used; the toolchain comes from the repo's
+# Dockerfile, so CI builds exactly like ./build.sh does locally.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # A newer push to the same branch makes the older run irrelevant.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # For PRs from this repo the push event already ran; only fork PRs need it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe needs the tags
+
+      - name: Version
+        id: version
+        run: |
+          v=$(git describe --tags --always --dirty | sed 's/^v//')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version: $v"
+
+      - name: Build toolchain image
+        run: docker build -t sshfs-win-tray-build .
+
+      - name: Check formatting
+        run: ./build.sh cargo fmt --check
+
+      - name: Clippy
+        run: |
+          ./build.sh cargo clippy --all-targets -- -D warnings
+          ./build.sh cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+
+      - name: Test and build
+        run: ./build.sh
+
+      - name: Only Windows system DLLs are imported
+        run: ./build.sh sh ci/check-imports.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sshfs-win-tray-${{ steps.version.outputs.version }}
+          path: target/x86_64-pc-windows-gnu/release/sshfs-win-tray.exe
+          if-no-files-found: error
+
+  # Starts the real exe on current Windows versions and checks it keeps running.
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sshfs-win-tray-${{ needs.build.outputs.version }}
+
+      - name: Start and stop
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\sshfs-win-tray.exe -ArgumentList '--tray' -PassThru
+          Start-Sleep -Seconds 5
+          if ($p.HasExited) { throw "sshfs-win-tray exited early with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id
+          Write-Host "sshfs-win-tray ran for 5 s on $((Get-CimInstance Win32_OperatingSystem).Caption)"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sshfs-win-tray-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum sshfs-win-tray.exe > sshfs-win-tray.exe.sha256
+          gh release create "$GITHUB_REF_NAME" sshfs-win-tray.exe sshfs-win-tray.exe.sha256 \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
