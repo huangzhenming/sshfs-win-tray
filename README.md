@@ -32,6 +32,8 @@ It keeps a list of connections and starts/stops `sshfs-win.exe svc` for them.
    `winget install WinFsp.WinFsp SSHFS-Win.SSHFS-Win`
 2. Download `sshfs-win-tray.exe` from [Releases](https://github.com/huangzhenming/sshfs-win-tray/releases/latest),
    put it in a folder of your choice and run it.
+   The exe is not code-signed, so on first start Windows SmartScreen may say "Windows
+   protected your PC"; choose *More info → Run anyway*. Each release lists the exe's SHA-256.
 
 ## Use
 
