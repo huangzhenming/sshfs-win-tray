@@ -353,6 +353,14 @@ pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// True for a folder inside winget's portable package store
+/// (`%LOCALAPPDATA%\Microsoft\WinGet\Packages\...` per user,
+/// `%ProgramFiles%\WinGet\Packages\...` per machine). winget owns that folder and
+/// may clear it on upgrade or uninstall, so config.ini must not be kept there.
+pub fn is_winget_package(dir: &str) -> bool {
+    format!("{}\\", dir.to_ascii_lowercase().replace('/', "\\")).contains("\\winget\\packages\\")
+}
+
 /// `C:\Users\a\key` -> `/cygdrive/c/Users/a/key` (sshfs/ssh are Cygwin programs).
 fn cygwin_path(p: &str) -> String {
     let b = p.as_bytes();
@@ -465,6 +473,16 @@ mod tests {
         assert!(e.contains("authorized_keys"));
         assert!(explain_error("debug1: Connecting to h port 22.").is_none());
         assert!(explain_error("read: Connection reset by peer").is_none());
+    }
+
+    #[test]
+    fn detects_winget_packages() {
+        let user = r"C:\Users\a\AppData\Local\Microsoft\WinGet\Packages\huangzhenming.sshfs-win-tray_Microsoft.Winget.Source_8wekyb3d8bbwe";
+        assert!(is_winget_package(user));
+        assert!(is_winget_package(r"C:\Program Files\WinGet\Packages\huangzhenming.sshfs-win-tray_x"));
+        assert!(is_winget_package(r"c:/users/a/appdata/local/microsoft/winget/packages"));
+        assert!(!is_winget_package(r"D:\Tools\sshfs-win-tray"));
+        assert!(!is_winget_package(r"D:\winget-packages\sshfs-win-tray"));
     }
 
     #[test]

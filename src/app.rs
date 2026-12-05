@@ -183,6 +183,12 @@ fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
 }
 
+/// The exe folder if config.ini may be kept there, i.e. it is not a folder
+/// that winget manages.
+fn portable_dir() -> Option<PathBuf> {
+    exe_dir().filter(|d| !config::is_winget_package(&d.to_string_lossy()))
+}
+
 fn appdata_dir() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(APP)
 }
@@ -196,9 +202,9 @@ fn writable(dir: &Path) -> bool {
 
 /// Where config.ini lives: next to the exe if it is there, else in %APPDATA%
 /// if it is there; for a first start next to the exe when that folder is
-/// writable, else %APPDATA%.
+/// writable, else %APPDATA%. A winget-installed exe always uses %APPDATA%.
 fn find_data_dir() -> PathBuf {
-    let exe = exe_dir();
+    let exe = portable_dir();
     let appdata = appdata_dir();
     match exe {
         Some(e) if e.join(CONFIG_FILE).is_file() => e,
@@ -206,6 +212,23 @@ fn find_data_dir() -> PathBuf {
         Some(e) if writable(&e) => e,
         _ => appdata,
     }
+}
+
+/// Version 0.1.0 kept the config of a winget-installed exe in the winget
+/// package folder. Moves it to %APPDATA% unless one is there already; returns
+/// the old path when it was moved.
+fn adopt_winget_config() -> Option<PathBuf> {
+    let exe = exe_dir()?;
+    let old = exe.join(CONFIG_FILE);
+    let new_dir = appdata_dir();
+    let new = new_dir.join(CONFIG_FILE);
+    if portable_dir().is_some() || !old.is_file() || new.exists() {
+        return None;
+    }
+    fs::create_dir_all(&new_dir).ok()?;
+    fs::copy(&old, &new).ok()?;
+    let _ = fs::remove_file(&old);
+    Some(old)
 }
 
 pub fn run() {
@@ -227,6 +250,7 @@ pub fn run() {
         InitCommonControlsEx(&icc);
     }
 
+    let adopted = adopt_winget_config();
     let dir = find_data_dir();
     let (cfg, errors) = match fs::read_to_string(dir.join(CONFIG_FILE)) {
         Ok(t) => config::parse(&t),
@@ -236,6 +260,9 @@ pub fn run() {
     let mut app = unsafe { App::create(dir, cfg) };
     let hwnd = app.hwnd;
     app.log_line(&format!("{APP} {} started, config: {}", env!("APP_VERSION"), app.cfg_path().display()));
+    if let Some(old) = adopted {
+        app.log_line(&format!("config moved out of the winget package folder: {}", old.display()));
+    }
     unsafe { app.tray(NIM_ADD) };
     app.refresh();
     let auto: Vec<usize> = (0..app.entries.len()).filter(|&i| app.entries[i].conn.auto).collect();
@@ -521,10 +548,14 @@ unsafe fn on_command(hwnd: HWND, id: i32) {
                     autostart: autostart_enabled(),
                     debug: a.debug,
                 };
-                let exe = exe_dir().filter(|d| *d == a.dir || writable(d));
+                let portable_config = match (exe_dir(), portable_dir()) {
+                    (Some(_), None) => Err("winget manages the folder of sshfs-win-tray.exe.".to_string()),
+                    (_, Some(d)) if d == a.dir || writable(&d) => Ok(d.join(CONFIG_FILE).display().to_string()),
+                    _ => Err("The folder of sshfs-win-tray.exe is not writable.".to_string()),
+                };
                 let places = Places {
                     detected_sshfs_win: DEFAULT_SSHFS_WIN.iter().find(|p| Path::new(p).is_file()).map(|p| p.to_string()),
-                    portable_config: exe.map(|d| d.join(CONFIG_FILE).display().to_string()),
+                    portable_config,
                     appdata_config: appdata_dir().join(CONFIG_FILE).display().to_string(),
                     default_log_dir: a.dir.join("logs").display().to_string(),
                 };

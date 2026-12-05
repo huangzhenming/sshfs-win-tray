@@ -14,8 +14,10 @@ Manages a list of SSH connections and mounts each one as a drive letter. Mountin
 ## Config file
 
 `config.ini` is looked up in the exe folder, then in `%APPDATA%\sshfs-win-tray`. If neither has
-one, it is created in the exe folder when that is writable, otherwise in `%APPDATA%`. The
-program reads and writes it:
+one, it is created in the exe folder when that is writable, otherwise in `%APPDATA%`.
+An exe installed by winget (inside a `WinGet\Packages` folder) always uses `%APPDATA%`, since
+winget owns that folder; a config left there by version 0.1.0 is moved to `%APPDATA%` on start
+unless one exists there already. The program reads and writes it:
 
 ```ini
 debug = no

@@ -72,6 +72,8 @@ Idle ─connect─► Mounting ─drive appears─► Mounted
   open one while holding the state.
 - When the config is moved from the exe folder to `%APPDATA%`, the old file must be deleted,
   otherwise the next start finds it first.
+- Never keep the config in a winget package folder (`config::is_winget_package`): winget may
+  clear it on upgrade or uninstall, and a second copy of the exe would not find it.
 
 ## Testing
 

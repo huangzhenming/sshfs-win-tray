@@ -53,7 +53,8 @@ It keeps a list of connections and starts/stops `sshfs-win.exe svc` for them.
 
 Settings and connections are stored in `config.ini` (plain INI) **next to the exe** when that
 folder is writable (portable), otherwise in `%APPDATA%\sshfs-win-tray`. An existing file is
-looked up in that order; Settings can move it. Each connection's sshfs output goes to
+looked up in that order; Settings can move it. When installed with winget it is always kept in
+`%APPDATA%\sshfs-win-tray`, so upgrades and uninstalls leave it alone. Each connection's sshfs output goes to
 `logs\<name>.log` next to the config, or to the log folder chosen in Settings.
 
 ## Notes

@@ -215,8 +215,8 @@ pub struct Settings {
 /// Paths shown in the settings dialog.
 pub struct Places {
     pub detected_sshfs_win: Option<String>,
-    /// `None` when the exe folder is not writable.
-    pub portable_config: Option<String>,
+    /// config.ini next to the exe, or why it cannot be kept there.
+    pub portable_config: Result<String, String>,
     pub appdata_config: String,
     pub default_log_dir: String,
 }
@@ -240,9 +240,10 @@ pub fn settings(owner: HWND, s: &Settings, places: Places) -> Option<Settings> {
     let locations = ["Next to sshfs-win-tray.exe (portable)".to_string(), "In the user profile (%APPDATA%)".to_string()];
     f.combo(ID_LOCATION, &locations, if s.portable { 0 } else { 1 }, x, 78, 270);
     f.button(ID_OPEN_DIR, "Open folder", x + w - 96, 78, 96, 25);
+    let portable_config = places.portable_config.clone();
     let cfg_path = move |portable: bool| {
         if portable {
-            places.portable_config.clone().unwrap_or_else(|| "(the exe folder is not writable)".into())
+            places.portable_config.clone().unwrap_or_else(|why| format!("({why})"))
         } else {
             places.appdata_config.clone()
         }
@@ -291,8 +292,8 @@ pub fn settings(owner: HWND, s: &Settings, places: Places) -> Option<Settings> {
                 message_box(dlg, &format!("File not found:\n{p}"), MB_ICONWARNING);
                 return None;
             }
-            if combo_selection(dlg, ID_LOCATION) == 0 && cfg_path(true).starts_with('(') {
-                message_box(dlg, "The folder of sshfs-win-tray.exe is not writable.", MB_ICONWARNING);
+            if let (0, Err(why)) = (combo_selection(dlg, ID_LOCATION), &portable_config) {
+                message_box(dlg, &format!("{why}\nKeep the config file in the user profile."), MB_ICONWARNING);
                 return None;
             }
             Some(true)
